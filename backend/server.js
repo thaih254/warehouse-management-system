@@ -17,9 +17,14 @@ const inventoryRoutes = require('./routes/inventory');
 const reportRoutes = require('./routes/reports');
 const stockRoutes = require('./routes/stock');
 const warehouseRoutes = require('./routes/warehouses');
+const zonesRoutes = require('./routes/zones');    
+const aislesRoutes = require('./routes/aisles');  
+const racksRoutes = require('./routes/racks');    
 const locationRoutes = require('./routes/locations');
 const qcRoutes = require('./routes/qc');
 const putawayRoutes = require('./routes/putaway');
+const binsRoutes = require('./routes/bins');      
+const usersRoutes = require('./routes/users');
 
 // Import middleware
 const { auth } = require('./middleware/auth');
@@ -56,9 +61,14 @@ app.use('/api/inventory', auth, inventoryRoutes);
 app.use('/api/reports', auth, reportRoutes);
 app.use('/api/stock', auth, stockRoutes);
 app.use('/api/warehouses', auth, warehouseRoutes);
+app.use('/api/zones', zonesRoutes);       
+app.use('/api/aisles', aislesRoutes);     
+app.use('/api/racks', racksRoutes);      
 app.use('/api/locations', auth, locationRoutes);
 app.use('/api/qc', auth, qcRoutes);
 app.use('/api/putaway', auth, putawayRoutes);
+app.use('/api/bins', binsRoutes);         
+app.use('/api/users', usersRoutes);
 
 // ===== 404 Handler =====
 app.use((req, res) => {

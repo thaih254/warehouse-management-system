@@ -1,11 +1,30 @@
+// backend/routes/stock.js
 const express = require('express');
 const router = express.Router();
 const db = require('../models');
 const { Op } = require('sequelize');
 const stockController = require('../controllers/stockController');
+const { 
+  auth, 
+  authorize, 
+  isAdmin, 
+  isManager,
+  canManageStock,
+  canViewReports 
+} = require('../middleware/auth');
+
+// ============================================
+// PHÂN QUYỀN:
+// - Admin & Manager: Toàn quyền
+// - warehouse_staff: Xem và quản lý stock
+// - qc_staff: Chỉ xem stock (không sửa)
+// - inventory_staff: Chỉ xem stock (không sửa)
+// - staff: Không có quyền
+// ============================================
 
 // ===== Get all stock with filters and pagination =====
-router.get('/', async (req, res) => {
+// Quyền: Admin, Manager, warehouse_staff, qc_staff, inventory_staff
+router.get('/', auth, authorize('admin', 'manager', 'warehouse_staff', 'qc_staff', 'inventory_staff'), async (req, res) => {
   try {
     const {
       page = 1,
@@ -70,7 +89,8 @@ router.get('/', async (req, res) => {
 });
 
 // ===== Get stock by product ID =====
-router.get('/product/:productId', async (req, res) => {
+// Quyền: Admin, Manager, warehouse_staff, qc_staff, inventory_staff
+router.get('/product/:productId', auth, authorize('admin', 'manager', 'warehouse_staff', 'qc_staff', 'inventory_staff'), async (req, res) => {
   try {
     const stock = await db.Stock.findOne({
       where: { productId: req.params.productId },
@@ -119,7 +139,8 @@ router.get('/product/:productId', async (req, res) => {
 });
 
 // ===== Get all batches with filters =====
-router.get('/batches', async (req, res) => {
+// Quyền: Admin, Manager, warehouse_staff, qc_staff, inventory_staff
+router.get('/batches', auth, authorize('admin', 'manager', 'warehouse_staff', 'qc_staff', 'inventory_staff'), async (req, res) => {
   try {
     const {
       page = 1,
@@ -205,7 +226,8 @@ router.get('/batches', async (req, res) => {
 });
 
 // ===== Get batch by batchNo =====
-router.get('/batches/:batchNo', async (req, res) => {
+// Quyền: Admin, Manager, warehouse_staff, qc_staff, inventory_staff
+router.get('/batches/:batchNo', auth, authorize('admin', 'manager', 'warehouse_staff', 'qc_staff', 'inventory_staff'), async (req, res) => {
   try {
     const batch = await db.Batch.findOne({
       where: { batchNo: req.params.batchNo },
@@ -243,7 +265,8 @@ router.get('/batches/:batchNo', async (req, res) => {
 });
 
 // ===== Update batch status (for recalls, etc.) =====
-router.put('/batches/:batchNo', async (req, res) => {
+// Quyền: Chỉ Admin & Manager (vì liên quan đến recall - thu hồi sản phẩm)
+router.put('/batches/:batchNo', auth, isManager, async (req, res) => {
   try {
     const { status, notes } = req.body;
 
@@ -281,7 +304,8 @@ router.put('/batches/:batchNo', async (req, res) => {
 });
 
 // ===== Reserve stock =====
-router.post('/reserve', async (req, res) => {
+// Quyền: Admin, Manager, warehouse_staff (nhân viên kho cần reserve khi xuất hàng)
+router.post('/reserve', auth, canManageStock, async (req, res) => {
   const transaction = await db.sequelize.transaction();
 
   try {
@@ -340,7 +364,8 @@ router.post('/reserve', async (req, res) => {
 });
 
 // ===== Release reserved stock =====
-router.post('/release', async (req, res) => {
+// Quyền: Admin, Manager, warehouse_staff
+router.post('/release', auth, canManageStock, async (req, res) => {
   const transaction = await db.sequelize.transaction();
 
   try {
@@ -395,10 +420,13 @@ router.post('/release', async (req, res) => {
     res.status(500).json({ success: false, error: error.message });
   }
 });
- // Route kiểm tra tồn kho thấp
-router.post('/check-low-stock', stockController.checkLowStock);
 
-// Route lấy danh sách sản phẩm tồn kho thấp
-router.get('/low-stock', stockController.getLowStockProducts);
+// ===== Route kiểm tra tồn kho thấp =====
+// Quyền: Admin, Manager, warehouse_staff (để biết cần nhập thêm hàng)
+router.post('/check-low-stock', auth, canManageStock, stockController.checkLowStock);
+
+// ===== Route lấy danh sách sản phẩm tồn kho thấp =====
+// Quyền: Admin, Manager, warehouse_staff, inventory_staff (cho báo cáo)
+router.get('/low-stock', auth, canViewReports, stockController.getLowStockProducts);
 
 module.exports = router;

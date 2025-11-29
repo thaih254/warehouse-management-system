@@ -1,12 +1,13 @@
 const express = require('express');
 const router = express.Router();
+const { auth } = require('../middleware/auth');
 const { auditLog } = require('../middleware/audit');
 const db = require('../models');
 const { Op } = require('sequelize');
 const { validateProduct, validateUUID, validatePagination } = require('../middleware/validation');
 
 // ===== Get all products with pagination and filters =====
-router.get('/', validatePagination, async (req, res) => {
+router.get('/', auth, validatePagination, async (req, res) => {
   try {
     const {
       page = 1,
@@ -65,8 +66,132 @@ router.get('/', validatePagination, async (req, res) => {
   }
 });
 
+// ===== GET all products with their primary location =====
+router.get('/with-locations', auth, async (req, res) => {
+  try {
+    const { page = 1, limit = 20, search } = req.query;
+    const offset = (page - 1) * limit;
+
+    const where = {};
+    if (search) {
+      where[Op.or] = [
+        { sku: { [Op.iLike]: `%${search}%` } },
+        { name: { [Op.iLike]: `%${search}%` } }
+      ];
+    }
+
+    const products = await db.Product.findAndCountAll({
+      where,
+      include: [
+        {
+          model: db.Stock,
+          as: 'stock',
+          attributes: ['quantity', 'reservedQty']
+        },
+        {
+          model: db.Batch,
+          as: 'batches',
+          where: { status: 'active' },
+          required: false,
+          include: [
+            {
+              model: db.Bin,
+              as: 'binLocation',
+              required: false,
+              attributes: ['code', 'status'],
+              include: [
+                {
+                  model: db.Rack,
+                  as: 'rack',
+                  attributes: ['code'],
+                  include: [
+                    {
+                      model: db.Aisle,
+                      as: 'aisle',
+                      attributes: ['code'],
+                      include: [
+                        {
+                          model: db.Zone,
+                          as: 'zone',
+                          attributes: ['code'],
+                          include: [
+                            {
+                              model: db.Warehouse,
+                              as: 'warehouse',
+                              attributes: ['code', 'name']
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      limit: parseInt(limit),
+      offset: parseInt(offset),
+      distinct: true,
+      subQuery: false
+    });
+
+    // Format data
+    const formattedProducts = products.rows.map(product => {
+      const activeBatches = product.batches || [];
+      const totalQuantity = activeBatches.reduce((sum, b) => sum + parseFloat(b.quantity || 0), 0);
+      
+      const locations = activeBatches
+        .filter(b => b.binLocation)
+        .map(b => ({
+          bin: b.binLocation.code,
+          warehouse: b.binLocation.rack?.aisle?.zone?.warehouse?.code || 'N/A',
+          quantity: b.quantity
+        }));
+
+      const primaryLocation = locations[0] || null;
+
+      return {
+        id: product.id,
+        sku: product.sku,
+        name: product.name,
+        unit: product.unit,
+        status: product.status,
+        stockQuantity: product.stock?.quantity || 0,
+        totalBatches: activeBatches.length,
+        batchQuantity: totalQuantity,
+        primaryLocation: primaryLocation ? {
+          warehouse: primaryLocation.warehouse,
+          bin: primaryLocation.bin,
+          quantity: primaryLocation.quantity
+        } : null,
+        allLocations: locations
+      };
+    });
+
+    res.json({
+      success: true,
+      data: formattedProducts,
+      pagination: {
+        total: products.count,
+        page: parseInt(page),
+        limit: parseInt(limit),
+        totalPages: Math.ceil(products.count / limit)
+      }
+    });
+
+  } catch (error) {
+    console.error('Get products with locations error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error.message 
+    });
+  }
+});
+
 // ===== Get product by ID =====
-router.get('/:id', validateUUID('id'), async (req, res) => {
+router.get('/:id', auth, validateUUID('id'), async (req, res) => {
   try {
     const product = await db.Product.findByPk(req.params.id, {
       include: [
@@ -94,8 +219,190 @@ router.get('/:id', validateUUID('id'), async (req, res) => {
   }
 });
 
+// ===== GET product location (Xem sản phẩm ở đâu) =====
+router.get('/:id/locations', auth, validateUUID('id'), async (req, res) => {
+  try {
+    const product = await db.Product.findByPk(req.params.id, {
+      include: [
+        {
+          model: db.Batch,
+          as: 'batches',
+          where: { status: 'active' },
+          required: false,
+          include: [
+            {
+              model: db.Bin,
+              as: 'binLocation',
+              required: false,
+              include: [
+                {
+                  model: db.Rack,
+                  as: 'rack',
+                  include: [
+                    {
+                      model: db.Aisle,
+                      as: 'aisle',
+                      include: [
+                        {
+                          model: db.Zone,
+                          as: 'zone',
+                          include: [
+                            {
+                              model: db.Warehouse,
+                              as: 'warehouse'
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          model: db.Stock,
+          as: 'stock'
+        }
+      ]
+    });
+
+    if (!product) {
+      return res.status(404).json({ 
+        success: false, 
+        error: 'Product not found' 
+      });
+    }
+
+    // Format response
+    const locations = product.batches.map(batch => ({
+      batchNo: batch.batchNo,
+      quantity: batch.quantity,
+      manufactureDate: batch.manufactureDate,
+      expiryDate: batch.expiryDate,
+      status: batch.status,
+      location: batch.binLocation ? {
+        bin: batch.binLocation.code,
+        binStatus: batch.binLocation.status,
+        rack: batch.binLocation.rack?.code,
+        aisle: batch.binLocation.rack?.aisle?.code,
+        zone: batch.binLocation.rack?.aisle?.zone?.code,
+        warehouse: batch.binLocation.rack?.aisle?.zone?.warehouse?.code,
+        warehouseName: batch.binLocation.rack?.aisle?.zone?.warehouse?.name,
+        fullPath: `${batch.binLocation.rack?.aisle?.zone?.warehouse?.code} > ${batch.binLocation.rack?.aisle?.zone?.code} > ${batch.binLocation.rack?.aisle?.code} > ${batch.binLocation.rack?.code} > ${batch.binLocation.code}`
+      } : null
+    }));
+
+    // Summary
+    const summary = {
+      totalBatches: product.batches.length,
+      totalQuantity: product.batches.reduce((sum, b) => sum + parseFloat(b.quantity), 0),
+      stockQuantity: product.stock?.quantity || 0,
+      warehouses: [...new Set(locations.filter(l => l.location).map(l => l.location.warehouse))],
+      locations: locations.filter(l => l.location).length
+    };
+
+    res.json({
+      success: true,
+      data: {
+        product: {
+          id: product.id,
+          sku: product.sku,
+          name: product.name,
+          unit: product.unit,
+          status: product.status
+        },
+        summary,
+        locations
+      }
+    });
+
+  } catch (error) {
+    console.error('Get product locations error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error.message 
+    });
+  }
+});
+
+// ===== Get product stock history =====
+router.get('/:id/history', auth, validateUUID('id'), async (req, res) => {
+  try {
+    const { startDate, endDate } = req.query;
+
+    const product = await db.Product.findByPk(req.params.id);
+    if (!product) {
+      return res.status(404).json({ success: false, error: 'Product not found' });
+    }
+
+    const dateFilter = {};
+    if (startDate && endDate) {
+      dateFilter.createdAt = {
+        [Op.between]: [new Date(startDate), new Date(endDate)]
+      };
+    }
+
+    // Get inbound history
+    const inbounds = await db.InboundDetail.findAll({
+      where: {
+        productId: req.params.id,
+        ...dateFilter
+      },
+      include: [{
+        model: db.InboundHeader,
+        as: 'header',
+        where: { status: 'completed' }
+      }],
+      order: [['createdAt', 'DESC']]
+    });
+
+    // Get outbound history
+    const outbounds = await db.OutboundDetail.findAll({
+      where: {
+        productId: req.params.id,
+        ...dateFilter
+      },
+      include: [{
+        model: db.OutboundHeader,
+        as: 'header',
+        where: { status: 'completed' }
+      }],
+      order: [['createdAt', 'DESC']]
+    });
+
+    // Get inventory adjustments
+    const inventoryAdjustments = await db.InventoryCount.findAll({
+      where: {
+        productId: req.params.id,
+        difference: { [Op.ne]: 0 }
+      },
+      include: [{
+        model: db.InventorySession,
+        as: 'session',
+        where: { status: 'completed' }
+      }],
+      order: [['countedAt', 'DESC']]
+    });
+
+    res.json({
+      success: true,
+      data: {
+        product,
+        inbounds,
+        outbounds,
+        inventoryAdjustments
+      }
+    });
+  } catch (error) {
+    console.error('Get product history error:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 // ===== Create product =====
-router.post('/', auditLog, validateProduct, async (req, res) => {
+router.post('/', auth, auditLog, validateProduct, async (req, res) => {
   const transaction = await db.sequelize.transaction();
 
   try {
@@ -149,7 +456,7 @@ router.post('/', auditLog, validateProduct, async (req, res) => {
 });
 
 // ===== Update product =====
-router.put('/:id', auditLog, validateUUID('id'), validateProduct, async (req, res) => {
+router.put('/:id', auth, auditLog, validateUUID('id'), validateProduct, async (req, res) => {
   try {
     const product = await db.Product.findByPk(req.params.id);
 
@@ -198,7 +505,7 @@ router.put('/:id', auditLog, validateUUID('id'), validateProduct, async (req, re
 });
 
 // ===== Delete product =====
-router.delete('/:id', auditLog, validateUUID('id'), async (req, res) => {
+router.delete('/:id', auth, auditLog, validateUUID('id'), async (req, res) => {
   const transaction = await db.sequelize.transaction();
 
   try {
@@ -265,7 +572,7 @@ router.delete('/:id', auditLog, validateUUID('id'), async (req, res) => {
 });
 
 // ===== Bulk import products =====
-router.post('/bulk-import', auditLog, async (req, res) => {
+router.post('/bulk-import', auth, auditLog, async (req, res) => {
   const transaction = await db.sequelize.transaction();
 
   try {
@@ -338,80 +645,6 @@ router.post('/bulk-import', auditLog, async (req, res) => {
   } catch (error) {
     await transaction.rollback();
     console.error('Bulk import error:', error);
-    res.status(500).json({ success: false, error: error.message });
-  }
-});
-
-// ===== Get product stock history =====
-router.get('/:id/history', validateUUID('id'), async (req, res) => {
-  try {
-    const { startDate, endDate } = req.query;
-
-    const product = await db.Product.findByPk(req.params.id);
-    if (!product) {
-      return res.status(404).json({ success: false, error: 'Product not found' });
-    }
-
-    const dateFilter = {};
-    if (startDate && endDate) {
-      dateFilter.createdAt = {
-        [Op.between]: [new Date(startDate), new Date(endDate)]
-      };
-    }
-
-    // Get inbound history
-    const inbounds = await db.InboundDetail.findAll({
-      where: {
-        productId: req.params.id,
-        ...dateFilter
-      },
-      include: [{
-        model: db.InboundHeader,
-        as: 'header',
-        where: { status: 'completed' }
-      }],
-      order: [['createdAt', 'DESC']]
-    });
-
-    // Get outbound history
-    const outbounds = await db.OutboundDetail.findAll({
-      where: {
-        productId: req.params.id,
-        ...dateFilter
-      },
-      include: [{
-        model: db.OutboundHeader,
-        as: 'header',
-        where: { status: 'completed' }
-      }],
-      order: [['createdAt', 'DESC']]
-    });
-
-    // Get inventory adjustments
-    const inventoryAdjustments = await db.InventoryCount.findAll({
-      where: {
-        productId: req.params.id,
-        difference: { [Op.ne]: 0 }
-      },
-      include: [{
-        model: db.InventorySession,
-        as: 'session',
-        where: { status: 'completed' }
-      }],
-      order: [['countedAt', 'DESC']]
-    });
-
-    res.json({
-      success: true,
-      data: {
-        product,
-        inbounds,
-        outbounds,
-        inventoryAdjustments
-      }
-    });
-  } catch (error) {
-    console.error('Get product history error:', error);
     res.status(500).json({ success: false, error: error.message });
   }
 });

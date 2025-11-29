@@ -14,26 +14,21 @@ module.exports = (sequelize, DataTypes) => {
       code: {
         type: DataTypes.STRING,
         allowNull: false,
-        comment: 'Mã khu vực (VD: ZONE-A, ZONE-B)'
       },
       name: {
         type: DataTypes.STRING,
         allowNull: false,
-        comment: 'Tên khu vực'
       },
       type: {
-        type: DataTypes.ENUM('storage', 'picking', 'packing', 'receiving', 'shipping', 'quarantine'),
+        type: DataTypes.ENUM('storage', 'picking', 'staging', 'receiving', 'shipping', 'return', 'quarantine'),
         defaultValue: 'storage',
-        comment: 'Loại khu vực'
       },
       temperature: {
         type: DataTypes.ENUM('ambient', 'cold', 'frozen'),
         defaultValue: 'ambient',
-        comment: 'Nhiệt độ: thường, lạnh, đông'
       },
       capacity: {
         type: DataTypes.DECIMAL(10, 2),
-        comment: 'Sức chứa (m²)'
       },
       status: {
         type: DataTypes.ENUM('active', 'inactive', 'maintenance'),
@@ -46,23 +41,14 @@ module.exports = (sequelize, DataTypes) => {
     {
       tableName: 'zones',
       timestamps: true,
-      indexes: [
-        {
-          unique: true,
-          fields: ['warehouseId', 'code']
-        }
-      ]
     }
   );
 
   Zone.associate = (models) => {
-    // Zone belongs to Warehouse
     Zone.belongsTo(models.Warehouse, {
       foreignKey: 'warehouseId',
       as: 'warehouse'
     });
-
-    // Zone has many Aisles
     Zone.hasMany(models.Aisle, {
       foreignKey: 'zoneId',
       as: 'aisles',

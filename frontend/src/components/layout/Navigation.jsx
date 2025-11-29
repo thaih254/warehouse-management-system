@@ -8,6 +8,8 @@ import {
   TrendingUp, 
   ClipboardList, 
   FileText,
+  MapPin,
+  Users,
   Lock
 } from 'lucide-react';
 
@@ -20,18 +22,40 @@ const Navigation = ({ activeTab, onTabChange, permissions }) => {
     { id: 'inbound', label: 'Nhập kho', icon: TrendingDown },
     { id: 'outbound', label: 'Xuất kho', icon: TrendingUp },
     { id: 'inventory', label: 'Kiểm kê', icon: ClipboardList },
-    { id: 'report', label: 'Báo cáo', icon: FileText }
+    { id: 'report', label: 'Báo cáo', icon: FileText },
+    { id: 'locations', label: 'Vị trí hàng hóa', icon: MapPin },
+    { id: 'users', label: 'Quản lý người dùng', icon: Users, adminOnly: true }
   ];
 
   // Lọc menu items theo quyền
-  const allowedItems = menuItems.filter(item => 
-    permissions?.tabs?.includes(item.id)
-  );
+  const allowedItems = menuItems.filter(item => {
+    // Nếu là menu chỉ dành cho admin
+    if (item.adminOnly) {
+      return permissions?.role === 'admin';
+    }
+    return permissions?.tabs?.includes(item.id);
+  });
 
   // Các items không có quyền (để hiển thị bị khóa)
-  const restrictedItems = menuItems.filter(item => 
-    !permissions?.tabs?.includes(item.id)
-  );
+  const restrictedItems = menuItems.filter(item => {
+    // Không hiển thị menu admin trong phần bị khóa nếu không phải admin
+    if (item.adminOnly && permissions?.role !== 'admin') {
+      return false;
+    }
+    return !permissions?.tabs?.includes(item.id);
+  });
+
+  // Hiển thị role name
+  const getRoleName = () => {
+    const roleNames = {
+      admin: 'Quản Trị Viên',
+      manager: 'Quản Lý',
+      warehouse_staff: 'NV Kho',
+      qc_staff: 'NV QC',
+      staff: 'Nhân Viên'
+    };
+    return roleNames[permissions?.role] || 'User';
+  };
 
   return (
     <div className="w-64 bg-gradient-to-b from-green-600 to-green-700 text-white flex flex-col shadow-xl">
@@ -61,6 +85,11 @@ const Navigation = ({ activeTab, onTabChange, permissions }) => {
             >
               <Icon size={20} className="mr-3" />
               <span>{item.label}</span>
+              {item.adminOnly && (
+                <span className="ml-auto text-xs bg-green-500 px-2 py-1 rounded">
+                  Admin
+                </span>
+              )}
             </button>
           );
         })}
@@ -95,10 +124,16 @@ const Navigation = ({ activeTab, onTabChange, permissions }) => {
         <p>© 2024 WMS System</p>
         <p>Version 1.0.0</p>
         {permissions && (
-          <p className="mt-1 text-green-100 font-semibold">
-            Role: {permissions.canAccessAll ? 'Admin' : 
-                   permissions.canDelete ? 'Manager' : 'Staff'}
-          </p>
+          <div className="mt-2 p-2 bg-green-700 rounded">
+            <p className="text-green-100 font-semibold flex items-center gap-2">
+              <Shield size={14} />
+              {getRoleName()}
+            </p>
+            <p className="text-green-200 text-xs mt-1">
+              {permissions.canApproveQC && '✓ Phê duyệt QC '}
+              {permissions.canManageUsers && '✓ Quản lý user'}
+            </p>
+          </div>
         )}
       </div>
     </div>

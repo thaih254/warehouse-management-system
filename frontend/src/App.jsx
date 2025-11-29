@@ -13,34 +13,111 @@ import StockReport from "./components/features/StockReport";
 import WarehouseManagement from "./components/features/WarehouseManagement";
 import QualityCheckManagement from "./components/features/QualityCheckManagement";
 import PutawayManagement from "./components/features/PutawayManagement";
+import ProductLocationViewer from "./components/features/ProductLocationViewer";
+import UserManagement from "./components/features/UserManagement";
 import "./App.css";
 
 // ========== ROLE-BASED PERMISSIONS ==========
 const PERMISSIONS = {
   admin: {
+    role: 'admin',
     canAccessAll: true,
-    tabs: ['dashboard', 'products', 'warehouse', 'qc', 'putaway','inbound', 'outbound', 'inventory', 'report'],
+    tabs: [
+      "dashboard",
+      "products",
+      "warehouse",
+      "qc",
+      "putaway",
+      "inbound",
+      "outbound",
+      "inventory",
+      "report",
+      "locations",
+      "users"
+    ],
     canCreate: true,
     canEdit: true,
     canDelete: true,
     canExport: true,
+    canApproveQC: true,
+    canManageUsers: true
   },
   manager: {
+    role: 'manager',
     canAccessAll: false,
-    tabs: ['dashboard', 'products','warehouse', 'qc', 'putaway', 'inbound', 'outbound', 'inventory', 'report'],
+    tabs: [
+      "dashboard",
+      "products",
+      "warehouse",
+      "qc",
+      "putaway",
+      "inbound",
+      "outbound",
+      "inventory",
+      "report",
+      "locations"
+    ],
     canCreate: true,
     canEdit: true,
     canDelete: true,
     canExport: true,
+    canApproveQC: true, // Manager có quyền phê duyệt QC
+    canManageUsers: false
   },
-  staff: {
+  warehouse_staff: {
+    role: 'warehouse_staff',
     canAccessAll: false,
-    tabs: ['dashboard', 'products', 'inventory','qc','inbound', 'outbound', 'report'], 
-    canCreate: true, 
+    tabs: [
+      "dashboard",
+      "products",
+      "putaway",
+      "inbound",
+      "outbound",
+      "inventory",
+      "report",
+      "locations"
+    ],
+    canCreate: true,
     canEdit: true,
     canDelete: false,
     canExport: false,
-  }
+    canApproveQC: false,
+    canManageUsers: false
+  },
+  qc_staff: {
+    role: 'qc_staff',
+    canAccessAll: false,
+    tabs: [
+      "dashboard",
+      "products",
+      "qc",
+      "report",
+      "locations"
+    ],
+    canCreate: true, // Có thể tạo phiếu QC
+    canEdit: true,   // Có thể sửa phiếu QC của mình
+    canDelete: false, // Không thể xóa
+    canExport: false,
+    canApproveQC: false, // KHÔNG có quyền phê duyệt, chỉ tạo phiếu
+    canManageUsers: false
+  },
+  staff: {
+    role: 'staff',
+    canAccessAll: false,
+    tabs: [
+      "dashboard",
+      "products",
+      "inventory",
+      "report",
+      "locations"
+    ],
+    canCreate: false,
+    canEdit: false,
+    canDelete: false,
+    canExport: false,
+    canApproveQC: false,
+    canManageUsers: false
+  },
 };
 
 // ========== TOAST NOTIFICATION ==========
@@ -266,7 +343,7 @@ const MainApp = ({ onLogout }) => {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState("dashboard");
 
-  // Get user permissions
+  // Get user permissions based on role
   const userPermissions = PERMISSIONS[user?.role] || PERMISSIONS.staff;
 
   // Check if user can access tab
@@ -311,6 +388,10 @@ const MainApp = ({ onLogout }) => {
         return <InventoryManagement permissions={userPermissions} />;
       case "report":
         return <StockReport permissions={userPermissions} />;
+      case "locations":
+        return <ProductLocationViewer permissions={userPermissions} />;
+      case "users":
+        return <UserManagement permissions={userPermissions} />;
       default:
         return <Dashboard onNavigate={setActiveTab} />;
     }
@@ -318,8 +399,8 @@ const MainApp = ({ onLogout }) => {
 
   return (
     <div className="flex min-h-screen bg-gray-100">
-      <Navigation 
-        activeTab={activeTab} 
+      <Navigation
+        activeTab={activeTab}
         onTabChange={setActiveTab}
         permissions={userPermissions}
       />
